@@ -1,0 +1,82 @@
+services:
+  logger:
+    image: fluent/fluent-bit:2.2
+    container_name: sci-logger
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/fluent-bit.conf"]
+    ports:
+      - "24224:24224"
+    volumes:
+      - ./infra/fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - logger_data:/var/log/fluent-bit
+
+  redis:
+    image: redis:7-alpine
+    container_name: sci-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        REQUIREMENTS_FILE: requirements.base.txt
+    container_name: sci-backend
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:///./data/library.db
+      UPLOAD_DIR: uploads
+      CACHE_TTL_SECONDS: 120
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+    depends_on:
+      - redis
+      - logger
+
+  ml-worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        REQUIREMENTS_FILE: requirements.txt
+    container_name: sci-ml-worker
+    command: ["python", "backend/worker.py"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:///./data/library.db
+      UPLOAD_DIR: uploads
+      CACHE_TTL_SECONDS: 120
+      ML_INFERENCE_TIMEOUT_SECONDS: 600
+      HF_HOME: /cache/hf
+      # Задайте в .env в корне проекта: HF_TOKEN=hf_...
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+      - hf_cache:/cache/hf
+    depends_on:
+      - redis
+      - backend
+      - logger
+
+  frontend:
+    build:
+      context: .
+      dockerfile: sci_lib/Dockerfile
+    container_name: sci-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  redis_data:
+  backend_data:
+  backend_uploads:
+  logger_data:
+  hf_cache:

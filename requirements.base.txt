@@ -1,0 +1,11 @@
+# Backend base dependencies (no ML)
+fastapi
+uvicorn[standard]
+python-jose[cryptography]
+bcrypt
+pydantic[email]
+python-multipart
+httpx
+pypdf
+sqlalchemy
+redis

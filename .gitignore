@@ -1,0 +1,51 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+storage/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+*.egg-info/
+.eggs/
+dist/
+build/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / React (sci_lib)
+sci_lib/node_modules/
+sci_lib/build/
+sci_lib/npm-debug.log*
+sci_lib/yarn-debug.log*
+sci_lib/yarn-error.log*
+
+# Local data (SQLite, uploads)
+data/
+backend/data/
+**/data/*.db
+uploads/
+backend/uploads/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+Thumbs.db
+.DS_Store
+
+# Docker (optional local overrides)
+docker-compose.override.yml
