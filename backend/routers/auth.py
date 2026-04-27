@@ -3,7 +3,11 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.auth import authenticate_user, create_access_token, get_current_user
+from backend.auth import (
+    authenticate_user,
+    create_access_token,
+    get_current_user,
+)
 from backend.config import ACCESS_TOKEN_EXPIRE_MINUTES
 from backend.db import get_db
 from backend.schemas import LoginRequest, TokenResponse, UserResponse
@@ -11,7 +15,16 @@ from backend.schemas import LoginRequest, TokenResponse, UserResponse
 router = APIRouter()
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    summary="Вход (JSON)",
+    description=(
+        "Тело: `email`, `password`. Демо: admin / teacher / student "
+        "@example.com, пароль **123**. "
+        "Токен — в **Authorize → HTTP Bearer**."
+    ),
+)
 async def login(body: LoginRequest, db: Session = Depends(get_db)):
     user = authenticate_user(db, body.email, body.password)
     if not user:

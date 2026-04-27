@@ -15,3 +15,18 @@ CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "120"))
 ML_INFERENCE_TIMEOUT_SECONDS = int(
     os.getenv("ML_INFERENCE_TIMEOUT_SECONDS", "600")
 )
+
+METRICS_WINDOW_SECONDS = int(os.getenv("METRICS_WINDOW_SECONDS", "60"))
+METRICS_LATENCY_SLA_MS = float(os.getenv("METRICS_LATENCY_SLA_MS", "500"))
+METRICS_LATENCY_SAMPLES_MAX = int(
+    os.getenv("METRICS_LATENCY_SAMPLES_MAX", "5000")
+)
+
+# Инференс Qwen: сэмплы в Redis (воркер → API метрик)
+QWEN_METRICS_SAMPLES_MAX = int(os.getenv("QWEN_METRICS_SAMPLES_MAX", "2000"))
+QWEN_METRICS_SLA_MS = float(os.getenv("QWEN_METRICS_SLA_MS", "60000"))
+
+# Fluent Bit forward (логи). Пустой host — handler не подключается.
+FLUENT_BIT_HOST = os.getenv("FLUENT_BIT_HOST", "").strip()
+FLUENT_BIT_PORT = int(os.getenv("FLUENT_BIT_PORT", "24224"))
+FLUENT_BIT_TAG = os.getenv("FLUENT_BIT_TAG", "sci.library")

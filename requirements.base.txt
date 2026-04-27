@@ -9,3 +9,4 @@ httpx
 pypdf
 sqlalchemy
 redis
+fluent-logger

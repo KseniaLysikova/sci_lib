@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 import time
@@ -10,12 +11,21 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from backend.config import ML_QUEUE_NAME, REDIS_URL  # noqa: E402
+from backend.fluent_logging import setup_fluent_logging  # noqa: E402
 from backend.worker_tasks import process_upload  # noqa: E402
+
+_LOG = logging.getLogger(__name__)
 
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    setup_fluent_logging("worker")
+
     redis = Redis.from_url(REDIS_URL)
-    print(f"Worker started. Queue: {ML_QUEUE_NAME}")
+    _LOG.info("Worker started. Queue: %s", ML_QUEUE_NAME)
     while True:
         try:
             item = redis.blpop(ML_QUEUE_NAME, timeout=5)
@@ -25,10 +35,10 @@ def main():
             upload_id = raw_upload_id.decode("utf-8")
             process_upload(upload_id)
         except KeyboardInterrupt:
-            print("Worker stopped.")
+            _LOG.info("Worker stopped.")
             break
         except Exception as exc:
-            print(f"Worker error: {exc}")
+            _LOG.exception("Worker error: %s", exc)
             time.sleep(1)
 
 

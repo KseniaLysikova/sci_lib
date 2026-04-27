@@ -1,6 +1,6 @@
 # Scientific Library — полный стек
 
-Веб-приложение **научной библиотеки**: React-фронтенд, FastAPI-бэкенд, SQLite, локальное хранение PDF, Redis для очереди задач и кэша, отдельный **ML-worker** для извлечения метаданных из PDF с помощью модели **Qwen** (Hugging Face Transformers, CPU).
+Веб-приложение **научной библиотеки**: React-фронтенд, FastAPI-бэкенд, PostgreSQL, локальное хранение PDF, Redis для очереди задач и кэша, отдельный **ML-worker** для извлечения метаданных из PDF с помощью модели **Qwen** (Hugging Face Transformers, CPU).
 
 ---
 
@@ -14,6 +14,7 @@
 - [Локальный запуск без Docker](#локальный-запуск-без-docker)
 - [Переменные окружения](#переменные-окружения)
 - [API (кратко)](#api-кратко)
+- [Метрики HTTP (RPS, трафик, latency)](#метрики-http-rps-трафик-latency)
 - [Пайплайн загрузки PDF и ML](#пайплайн-загрузки-pdf-и-ml)
 - [Логирование (Fluent Bit)](#логирование-fluent-bit)
 - [Безопасность и демо-данные](#безопасность-и-демо-данные)
@@ -29,6 +30,7 @@
 - Заявки на доступ к системе (модерация admin).
 - Загрузка PDF: постановка задачи в очередь Redis, асинхронная обработка в **ml-worker**, извлечение метаданных через LLM.
 - Кэш частых ответов API в Redis (список статей, детали, избранное).
+- Сводные **метрики API** (RPS, байты/с, HTTP latency, latency инференса Qwen, нарушения SLA) для роли admin.
 
 ---
 
@@ -37,7 +39,7 @@
 | Компонент | Назначение |
 |-----------|------------|
 | **frontend** (`sci_lib`) | React 18, CRA, обращается к API по HTTP |
-| **backend** | FastAPI, SQLite, очередь `RPUSH` / воркер `BLPOP`, Redis-кэш |
+| **backend** | FastAPI, PostgreSQL, очередь `RPUSH` / воркер `BLPOP`, Redis-кэш |
 | **ml-worker** | Тот же образ Python, но с ML-зависимостями; читает очередь и пишет результат в БД |
 | **redis** | Очередь задач + кэш |
 | **logger** | Fluent Bit: приём логов по forward (порт 24224), вывод и файл в volume |
@@ -64,8 +66,9 @@ fullstack/
 │   ├── storage.py           # Локальные PDF (UPLOAD_DIR)
 │   ├── worker.py            # Цикл Redis-очереди
 │   ├── worker_tasks.py      # process_upload: PDF → Qwen → БД
-│   ├── routers/             # auth, articles, favorites, uploads, access_requests
-│   └── services/            # ai_extractor, cache, task_queue, startup, …
+│   ├── routers/             # auth, articles, favorites, uploads, access_requests, metrics
+│   ├── middleware/          # MetricsMiddleware
+│   └── services/            # ai_extractor, cache, metrics_collector, …
 ├── sci_lib/                 # React-приложение
 │   └── src/
 │       ├── api/index.js     # BASE_URL к бэкенду (по умолчанию localhost:8000)
@@ -137,6 +140,28 @@ docker compose logs -f logger
 
 ---
 
+## Вид приложения
+### Страница авторизации
+Для входа впишите свой логин (почта) и пароль и нажмите войти.<br>
+Чтобы зарегестироваться надо перейти на вкладку "Запросить доступ" и ждать одобрения заявки администратором.
+![alt text](images/image-4.png)
+
+### Главная страница
+Чтобы искать и просматрирвать имеющиеся в библиотеке статьи перейдите н вкладку "Библиотека", там нажмите на карточку статьи.<br> Во вкладке "Избранное" находятся избранные статьи. Вкладка "Загрузить" и "Заявки" есть только у администратора.
+![alt text](images/image.png)
+
+### Страница статьи
+Чтобы скачать PDF нажмите кнопку "Скачать PDF", чтобы добавить статью в избранное нажмите "В избранное".
+![alt text](images/image-1.png)
+
+### Страница избранного
+Страница избранного работает аналогично главной странице.
+![alt text](images/image-2.png)
+
+### Страница загрузки
+Чтобы загрузить PDF файл нажмите на поле загрузки или перетащите туда файл
+![alt text](images/image-3.png)
+
 ## Локальный запуск без Docker
 
 ### 1. Redis
@@ -197,6 +222,11 @@ npm start
 | `ML_INFERENCE_TIMEOUT_SECONDS` | worker | `600` |
 | `HF_HOME` | worker (Docker) | Каталог кэша Hugging Face |
 | `HF_TOKEN` | worker | Токен [Hugging Face](https://huggingface.co/settings/tokens) — выше лимиты и стабильнее загрузка |
+| `METRICS_WINDOW_SECONDS` | backend | Окно агрегации (сек), по умолчанию `60` |
+| `METRICS_LATENCY_SLA_MS` | backend | Порог latency (мс) для счётчика нарушений, по умолчанию `500` |
+| `METRICS_LATENCY_SAMPLES_MAX` | backend | Макс. выборок latency в памяти, по умолчанию `5000` |
+| `QWEN_METRICS_SAMPLES_MAX` | backend, worker | Макс. записей инференса в Redis, по умолчанию `2000` |
+| `QWEN_METRICS_SLA_MS` | backend | Порог длительности инференса Qwen (мс) для счётчика нарушений, по умолчанию `60000` |
 
 Рекомендуется хранить секреты в файле `.env` в корне и подключать его в Compose через `env_file`, **не коммитить** `.env`.
 
@@ -211,7 +241,7 @@ HF_TOKEN=hf_xxxxxxxx
 
 ---
 
-## API (кратко)
+## API
 
 Префикс: `/api`.
 
@@ -220,8 +250,35 @@ HF_TOKEN=hf_xxxxxxxx
 - **Favorites**: `GET /favorites/`, `POST/DELETE /favorites/{id}`
 - **Access requests**: CRUD/approve/reject под ролями
 - **Uploads**: `POST /uploads/pdf`, `GET /uploads/{upload_id}`, `POST /uploads/articles`
+- **Metrics** (admin): `GET /metrics/summary` — RPS, трафик (байт/с), HTTP latency, **latency инференса Qwen** (через Redis), SLA
 
 Полная интерактивная схема: **http://localhost:8000/docs**
+
+---
+
+## Метрики HTTP (RPS, трафик, latency)
+
+Сбор выполняется **в процессе API** (middleware): для каждого запроса фиксируются длительность и заголовки `Content-Length` у запроса и ответа. У потоковых ответов без `Content-Length` исходящий объём в метриках будет **0**.
+
+Эндпоинт **`GET /api/metrics/summary`** (JWT, роль **admin**) возвращает JSON за последние `METRICS_WINDOW_SECONDS` секунд.
+
+В Swagger: после **`POST /api/auth/login`** с демо-админом (`admin@example.com` / `123`) скопируйте `access_token` и в **Authorize → HTTP Bearer** вставьте только JWT (префикс `Bearer` подставляет сам UI).
+
+| Поле | Смысл |
+|------|--------|
+| `rps.current_second` | Число запросов в текущей календарной секунде |
+| `rps.avg_over_window` | Среднее число запросов в секунду за окно (всего запросов / длина окна) |
+| `rps.peak_per_second` | Максимум запросов в одну секунду за окно |
+| `traffic_bytes_per_second.*` | Средний и пиковый **объём** байт/с по входу (`request_*`) и выходу (`response_*`) |
+| `latency_ms.*` | Среднее, p50/p95/p99, max; `requests_over_sla` и `%` относительно выборки |
+| `sla_latency_ms` | Порог «допустимой» **HTTP**-задержки (настраивается) |
+| `qwen_inference_latency_ms.*` | Длительность вызова модели в **ml-worker** (мс): те же перцентили, `successful_in_window` / `failed_in_window`, `sla_ms` и `inferences_over_sla*` — отдельный порог для ML |
+
+Сэмплы Qwen пишутся в Redis (`LPUSH` список), читает **backend** при запросе summary — окно то же (`METRICS_WINDOW_SECONDS`).
+
+Запросы к `/api/metrics/*` в метрики **не включаются**, чтобы опрос дашборда не искажал картину.
+
+При нескольких воркерах uvicorn у каждого процесса свой счётчик; для кластерных метрик нужен внешний сборщик (Prometheus, OpenTelemetry).
 
 ---
 

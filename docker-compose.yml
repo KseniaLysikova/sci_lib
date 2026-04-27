@@ -29,6 +29,8 @@ services:
       DATABASE_URL: sqlite:///./data/library.db
       UPLOAD_DIR: uploads
       CACHE_TTL_SECONDS: 120
+      FLUENT_BIT_HOST: logger
+      FLUENT_BIT_PORT: "24224"
     ports:
       - "8000:8000"
     volumes:
@@ -55,6 +57,8 @@ services:
       HF_HOME: /cache/hf
       # Задайте в .env в корне проекта: HF_TOKEN=hf_...
       HF_TOKEN: ${HF_TOKEN:-}
+      FLUENT_BIT_HOST: logger
+      FLUENT_BIT_PORT: "24224"
     volumes:
       - backend_data:/app/data
       - backend_uploads:/app/uploads

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 
 from backend import storage
 from backend.config import ML_INFERENCE_TIMEOUT_SECONDS
@@ -9,6 +10,7 @@ from backend.services.ai_extractor import (
     extract_pdf_text,
     qwen_extract_metadata,
 )
+from backend.services.qwen_inference_metrics import record_qwen_inference_ms
 from backend.services.upload_helpers import empty_extracted_failed
 
 
@@ -55,7 +57,19 @@ def process_upload(upload_id: str) -> None:
                 flush=True,
             )
             print(f"[worker] Running Qwen inference: {upload_id}", flush=True)
-            extracted = asyncio.run(_extract_with_timeout(pdf_text))
+            t0 = time.perf_counter()
+            try:
+                extracted = asyncio.run(_extract_with_timeout(pdf_text))
+            except Exception:
+                record_qwen_inference_ms(
+                    (time.perf_counter() - t0) * 1000.0,
+                    False,
+                )
+                raise
+            record_qwen_inference_ms(
+                (time.perf_counter() - t0) * 1000.0,
+                True,
+            )
             upload.extracted_json = json.dumps(extracted, ensure_ascii=False)
             upload.ai_status = "done"
             db.commit()
